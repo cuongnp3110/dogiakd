@@ -15,15 +15,11 @@ import tempfile
 import configparser
 
 import helper.functions as fn
+from helper import ui
 from helper.functions import (
     get_app_dir, VERSION, _parse_ver,
     fetch_customer_list, get_customer_completions,
-    _get_or_create_sap_session, reset_sap_session,
-    on_enter_btn, on_leave_btn,
     CHI_NHANH_MAP,
-    BG_COLOR, HEADER_BG, HEADER_FG, ACCENT, ACCENT_HOVER,
-    BTN_DANGER, BTN_DANGER_HOVER, TEXT_COLOR, CARD_BG, STATUS_BG,
-    ROW_EVEN, ROW_ODD, ROW_SELECT,
 )
 
 from tabs import farm, agency, customer_gr, so_phu, supplement
@@ -35,27 +31,21 @@ def update_app():
 
     progress_win = tk.Toplevel(root)
     progress_win.title("Cập nhật phần mềm")
-    progress_win.geometry("420x130")
     progress_win.resizable(False, False)
-    progress_win.configure(bg=CARD_BG)
+    progress_win.configure(bg=ui.SURFACE)
     progress_win.transient(root)
     progress_win.grab_set()
     progress_win.update_idletasks()
-    x = root.winfo_x() + (root.winfo_width() - 420) // 2
-    y = root.winfo_y() + (root.winfo_height() - 130) // 2
-    progress_win.geometry(f"+{x}+{y}")
+    ui.center_on(progress_win, root, ui.px(420), ui.px(130))
 
-    lbl_progress = tk.Label(
-        progress_win, text="Đang kiểm tra phiên bản...", font=("Segoe UI", 10),
-        bg=CARD_BG, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_progress.pack(fill=tk.X, padx=20, pady=(16, 4))
+    lbl_progress = ui.label(progress_win, "Đang kiểm tra phiên bản...")
+    lbl_progress.pack(fill=tk.X, padx=ui.px(20), pady=(ui.px(22), ui.px(10)))
 
-    progress_bar = ttk.Progressbar(progress_win, length=380, mode="determinate")
-    progress_bar.pack(padx=20, pady=(0, 4))
+    progress_bar = ttk.Progressbar(progress_win, mode="determinate", style="Brand.Horizontal.TProgressbar")
+    progress_bar.pack(fill=tk.X, padx=ui.px(20), pady=(0, ui.px(8)))
 
-    lbl_percent = tk.Label(
-        progress_win, text="0%", font=("Segoe UI", 9), bg=CARD_BG, fg=TEXT_COLOR)
-    lbl_percent.pack(padx=20)
+    lbl_percent = ui.label(progress_win, "0%", fg=ui.MUTED, font=ui.FONT_SMALL)
+    lbl_percent.pack(fill=tk.X, padx=ui.px(20))
     progress_win.update()
 
     def _set_progress(text, value):
@@ -258,138 +248,80 @@ del /Q "{temp_zip}" 2>nul
 
 
 # ==================== Giao diện ====================
+ui.init_dpi()
+if not getattr(sys, 'frozen', False):
+    # Chạy bằng python app.py: tách khỏi nhóm Python để taskbar dùng logo của app.
+    # Bản exe đã có icon riêng nên không cần (đặt ID sẽ làm lệch shortcut đã ghim).
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Vemedim.DoGiaKD")
+    except Exception:
+        pass
 root = tk.Tk()
-root.title("Đơn Giá Khách Hàng - Version " + VERSION)
-root.geometry("1280x920+200+50")
-root.minsize(600, 400)
-root.configure(bg=BG_COLOR)
+ui.init(root)
+root.title("Quản lý đổ giá trực tiếp")
+# Không cao / rộng hơn màn hình để dòng trạng thái luôn nhìn thấy
+_w = min(ui.px(1360), root.winfo_screenwidth() - ui.px(40))
+_h = min(ui.px(900), root.winfo_screenheight() - ui.px(110))
+root.geometry(f"{_w}x{_h}+{(root.winfo_screenwidth() - _w) // 2}+{ui.px(20)}")
+root.minsize(min(ui.px(960), _w), min(ui.px(600), _h))
 
 _icon_path = os.path.join(get_app_dir(), "logo.ico")
 if os.path.exists(_icon_path):
-    root.iconbitmap(_icon_path)
+    root.iconbitmap(default=_icon_path)  # default: áp dụng cho cả các cửa sổ con
 
-# ---- Header ----
-header = tk.Frame(root, bg=HEADER_BG, height=56)
-header.pack(fill=tk.X)
-header.pack_propagate(False)
-
-lbl_title = tk.Label(
-    header, text="QUẢN LÝ ĐỔ GIÁ TRỰC TIẾP",
-    font=("Segoe UI", 16, "bold"), bg=HEADER_BG, fg=HEADER_FG)
-lbl_title.pack(side=tk.LEFT, padx=20, pady=10)
-
-BTN_UPDATE_APP = "#e67e22"
-BTN_UPDATE_APP_HOVER = "#f39c12"
-btn_update_app = tk.Button(
-    header, text="Cập nhật phiên bản mới ⬇", font=("Segoe UI", 10, "bold"),
-    bg=BTN_UPDATE_APP, fg="white", activebackground=BTN_UPDATE_APP_HOVER, activeforeground="white",
-    relief=tk.FLAT, cursor="hand2", padx=8, pady=2, command=update_app)
-btn_update_app.pack(side=tk.RIGHT, padx=(4, 16), pady=10)
-btn_update_app.bind("<Enter>", lambda e: on_enter_btn(e, BTN_UPDATE_APP_HOVER))
-btn_update_app.bind("<Leave>", lambda e: on_leave_btn(e, BTN_UPDATE_APP))
-
-# ---- Tab bar ----
-TAB_ACTIVE_BG = "#ffffff"
-TAB_INACTIVE_BG = "#c8d6e5"
-TAB_ACTIVE_FG = HEADER_BG
-TAB_INACTIVE_FG = "#5d6d7e"
-
-tab_bar = tk.Frame(root, bg="#dce6f0", height=40)
+# ---- Thanh tab ----
+tab_bar = tk.Frame(root, bg=ui.SURFACE)
 tab_bar.pack(fill=tk.X)
-tab_bar.pack_propagate(False)
+ui.button(tab_bar, "Cập nhật phiên bản", update_app).pack(
+    side=tk.RIGHT, padx=(ui.px(12), ui.px(16)), pady=ui.px(8))
+ui.label(tab_bar, f"Phiên bản {VERSION}", fg=ui.MUTED, font=ui.FONT_SMALL).pack(side=tk.RIGHT)
+tk.Frame(root, bg=ui.BORDER, height=1).pack(fill=tk.X)
 
-current_tab = "A"
+TAB_NAMES = {
+    "A": "Đổ giá trang trại",
+    "B": "Đổ giá đại lý",
+    "C": "Đổ giá nhóm KH",
+    "D": "SO Phụ",
+    "E": "Bổ sung mã SP",
+}
+frames = {}
+tab_buttons = {}
+tab_lines = {}
+current_tab = None
+
 
 def switch_tab(tab_name):
     global current_tab
     if current_tab == tab_name:
         return
+    if current_tab:
+        frames[current_tab].pack_forget()
+        tab_buttons[current_tab].state(["!selected"])
+        tab_lines[current_tab].config(bg=ui.SURFACE)
     current_tab = tab_name
-    for f in (frame_a, frame_b, frame_c, frame_d, frame_e):
-        f.pack_forget()
-    for btn in (tab_btn_a, tab_btn_b, tab_btn_c, tab_btn_d, tab_btn_e):
-        btn.config(bg=TAB_INACTIVE_BG, fg=TAB_INACTIVE_FG, font=("Segoe UI", 10))
-    if tab_name == "A":
-        frame_a.pack(fill=tk.BOTH, expand=True)
-        tab_btn_a.config(bg=TAB_ACTIVE_BG, fg=TAB_ACTIVE_FG, font=("Segoe UI", 10, "bold"))
-    elif tab_name == "B":
-        frame_b.pack(fill=tk.BOTH, expand=True)
-        tab_btn_b.config(bg=TAB_ACTIVE_BG, fg=TAB_ACTIVE_FG, font=("Segoe UI", 10, "bold"))
-    elif tab_name == "C":
-        frame_c.pack(fill=tk.BOTH, expand=True)
-        tab_btn_c.config(bg=TAB_ACTIVE_BG, fg=TAB_ACTIVE_FG, font=("Segoe UI", 10, "bold"))
-    elif tab_name == "D":
-        frame_d.pack(fill=tk.BOTH, expand=True)
-        tab_btn_d.config(bg=TAB_ACTIVE_BG, fg=TAB_ACTIVE_FG, font=("Segoe UI", 10, "bold"))
-    elif tab_name == "E":
-        frame_e.pack(fill=tk.BOTH, expand=True)
-        tab_btn_e.config(bg=TAB_ACTIVE_BG, fg=TAB_ACTIVE_FG, font=("Segoe UI", 10, "bold"))
+    frames[tab_name].pack(fill=tk.BOTH, expand=True)
+    tab_buttons[tab_name].state(["selected"])
+    tab_lines[tab_name].config(bg=ui.BRAND)
 
-tab_btn_a = tk.Button(
-    tab_bar, text="  Đổ giá trang trại", font=("Segoe UI", 10, "bold"),
-    bg=TAB_ACTIVE_BG, fg=TAB_ACTIVE_FG,
-    relief=tk.FLAT, cursor="hand2", bd=0, command=lambda: switch_tab("A"))
-tab_btn_a.pack(side=tk.LEFT, padx=(16, 2), pady=(6, 0), ipady=4, ipadx=10)
 
-tab_btn_b = tk.Button(
-    tab_bar, text="  Đổ giá đại lý", font=("Segoe UI", 10),
-    bg=TAB_INACTIVE_BG, fg=TAB_INACTIVE_FG,
-    relief=tk.FLAT, cursor="hand2", bd=0, command=lambda: switch_tab("B"))
-tab_btn_b.pack(side=tk.LEFT, padx=(2, 0), pady=(6, 0), ipady=4, ipadx=10)
-
-tab_btn_c = tk.Button(
-    tab_bar, text="  Đổ giá nhóm KH", font=("Segoe UI", 10),
-    bg=TAB_INACTIVE_BG, fg=TAB_INACTIVE_FG,
-    relief=tk.FLAT, cursor="hand2", bd=0, command=lambda: switch_tab("C"))
-tab_btn_c.pack(side=tk.LEFT, padx=(2, 0), pady=(6, 0), ipady=4, ipadx=10)
-
-tab_btn_d = tk.Button(
-    tab_bar, text="  SO Phụ", font=("Segoe UI", 10),
-    bg=TAB_INACTIVE_BG, fg=TAB_INACTIVE_FG,
-    relief=tk.FLAT, cursor="hand2", bd=0, command=lambda: switch_tab("D"))
-tab_btn_d.pack(side=tk.LEFT, padx=(2, 0), pady=(6, 0), ipady=4, ipadx=10)
-
-tab_btn_e = tk.Button(
-    tab_bar, text="  Bổ sung mã SP", font=("Segoe UI", 10),
-    bg=TAB_INACTIVE_BG, fg=TAB_INACTIVE_FG,
-    relief=tk.FLAT, cursor="hand2", bd=0, command=lambda: switch_tab("E"))
-tab_btn_e.pack(side=tk.LEFT, padx=(2, 0), pady=(6, 0), ipady=4, ipadx=10)
-
-# ---- Content frames ----
-frame_a = tk.Frame(root, bg=BG_COLOR)
-frame_a.pack(fill=tk.BOTH, expand=True)
-
-frame_b = tk.Frame(root, bg=BG_COLOR)
-frame_c = tk.Frame(root, bg=BG_COLOR)
-frame_d = tk.Frame(root, bg=BG_COLOR)
-frame_e = tk.Frame(root, bg=BG_COLOR)
-
-# ---- Style cho Treeview (dùng chung cho tất cả Tab) ----
-style = ttk.Style()
-style.theme_use("clam")
-
-style.configure(
-    "Custom.Treeview",
-    background=ROW_EVEN, foreground=TEXT_COLOR, fieldbackground=ROW_EVEN,
-    font=("Segoe UI", 10), rowheight=32, borderwidth=0)
-style.configure(
-    "Custom.Treeview.Heading",
-    background=HEADER_BG, foreground=HEADER_FG,
-    font=("Segoe UI", 10, "bold"), relief=tk.FLAT, borderwidth=0, padding=(0, 6))
-style.map("Custom.Treeview.Heading", background=[("active", "#264e78")])
-style.map("Custom.Treeview",
-    background=[("selected", ROW_SELECT)], foreground=[("selected", TEXT_COLOR)])
-style.configure(
-    "Custom.Vertical.TScrollbar",
-    troughcolor="#f0f4f8", background="#b0c4de", arrowcolor=HEADER_BG,
-    borderwidth=0, relief=tk.FLAT)
+for _i, (_key, _text) in enumerate(TAB_NAMES.items()):
+    _cell = tk.Frame(tab_bar, bg=ui.SURFACE)
+    _cell.pack(side=tk.LEFT, anchor=tk.S, padx=(ui.px(8) if _i == 0 else 0, 0))
+    tab_buttons[_key] = ttk.Button(_cell, text=_text, style="Nav.TButton", cursor="hand2",
+                                   command=lambda k=_key: switch_tab(k))
+    tab_buttons[_key].pack()
+    tab_lines[_key] = tk.Frame(_cell, bg=ui.SURFACE, height=ui.px(3))
+    tab_lines[_key].pack(fill=tk.X, padx=ui.px(12))
+    frames[_key] = tk.Frame(root, bg=ui.BG)
 
 # ---- Build các Tab ----
-tab_a = farm.build(root, frame_a)
-tab_b = agency.build(root, frame_b)
-tab_c = customer_gr.build(root, frame_c)
-tab_d = so_phu.build(root, frame_d)
-tab_e = supplement.build(root, frame_e)
+tab_a = farm.build(root, frames["A"])
+tab_b = agency.build(root, frames["B"])
+tab_c = customer_gr.build(root, frames["C"])
+tab_d = so_phu.build(root, frames["D"])
+tab_e = supplement.build(root, frames["E"])
+switch_tab("A")
 
 # ---- Global paste (Ctrl+V) ----
 def global_paste(event):
@@ -402,6 +334,8 @@ def global_paste(event):
         return tab_c.paste_and_select_c(event)
     if current_tab == "D":
         return tab_d.paste_and_select_sub(event)
+    if current_tab == "E":
+        return tab_e.paste_and_select_e(event)
     return tab_a.paste_and_select(event)
 root.bind("<Control-v>", global_paste)
 

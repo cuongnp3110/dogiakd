@@ -4,15 +4,27 @@ from tkinter import ttk, messagebox
 import threading
 from types import SimpleNamespace
 
+from helper import ui
 from helper.functions import (
-    BG_COLOR, ACCENT, TEXT_COLOR, CARD_BG, STATUS_BG,
-    ROW_EVEN, ROW_ODD,
-    BTN_SUCCESS, BTN_SUCCESS_HOVER,
     fetch_compare_so,
     _get_or_create_sap_session, reset_sap_session,
-    on_enter_btn, on_leave_btn,
     bind_tree_shortcuts,
 )
+
+
+# Cột chung cho cả 2 bảng: (id, tiêu đề, độ rộng, canh lề, co giãn)
+COLUMNS = [
+    ("stt", "STT", 46, tk.CENTER, False),
+    ("masp", "Mã SP", 105, tk.W, False),
+    ("tensp", "Tên SP", 230, tk.W, True),
+    ("soluong", "Số lượng", 76, tk.E, False),
+    ("thue", "Thuế", 90, tk.W, False),
+    ("dongia", "Giá cũ", 95, tk.E, False),
+    ("gia_cu", "Tổng", 105, tk.E, False),
+    ("gia_moi", "Giá mới", 95, tk.E, False),
+    ("dieu_kien", "Điều kiện", 150, tk.W, False),
+    ("nhom_nganh", "Nhóm ngành", 130, tk.W, False),
+]
 
 
 def build(root, frame_d):
@@ -20,33 +32,8 @@ def build(root, frame_d):
 
     CURRENT_HEADER_D = {}
 
-    # ---- Loading overlay ----
-    _state = {"frame": None, "label": None, "anim_id": None, "dots": 0}
-
-    def show_loading(msg="Đang tải dữ liệu"):
-        hide_loading()
-        _state["dots"] = 0
-        _state["frame"] = tk.Frame(frame_d, bg=BG_COLOR)
-        _state["frame"].place(relx=0.5, rely=0.55, anchor=tk.CENTER, width=300, height=80)
-        _state["label"] = tk.Label(
-            _state["frame"], text=msg, font=("Segoe UI", 12), bg=BG_COLOR, fg=TEXT_COLOR)
-        _state["label"].pack(expand=True)
-        _animate(msg)
-
-    def _animate(base_msg):
-        if _state["label"] and _state["label"].winfo_exists():
-            _state["dots"] = (_state["dots"] % 3) + 1
-            _state["label"].config(text=base_msg + "." * _state["dots"])
-            _state["anim_id"] = root.after(400, lambda: _animate(base_msg))
-
-    def hide_loading():
-        if _state["anim_id"]:
-            root.after_cancel(_state["anim_id"])
-            _state["anim_id"] = None
-        if _state["frame"]:
-            _state["frame"].destroy()
-            _state["frame"] = None
-            _state["label"] = None
+    loading = ui.Loading(frame_d)
+    show_loading, hide_loading = loading.show, loading.hide
 
     # ---- Helpers ----
     def _build_items(items, items_price):
@@ -134,7 +121,7 @@ def build(root, frame_d):
 
         def _run():
             try:
-                from helper.vk11 import updateMaterialV2
+                from helper.vk11 import updateMaterialV3
                 session = _get_or_create_sap_session()
                 if session == "MAX_SESSIONS":
                     root.after(0, lambda: messagebox.showwarning("Quá giới hạn session",
@@ -145,7 +132,7 @@ def build(root, frame_d):
                     return
 
                 mat_list = [{"masp": it["masp"], "gia": it["gia"]} for it in items]
-                results = updateMaterialV2(session, customer_code, mat_list, sales_org)
+                results = updateMaterialV3(session, customer_code, mat_list, sales_org)
 
                 success = 0
                 errors = []
@@ -208,49 +195,23 @@ def build(root, frame_d):
 
             def _update_ui():
                 hide_loading()
-                # Fill info
-                lbl_info_d.config(text=(
-                    f"KH: {main_header.get('KUNNR', '').lstrip('0')} - {main_header.get('NAME1', '')}"
-                    f"  |  Nhóm: {main_header.get('KDGRP_TEXT', '')}"
-                    f"  |  NV: {main_header.get('TEN_NV', '')}"
-                ))
-                # Summary message → tách theo |
-                msg_text = summary.get("message", "")
-                parts = [p.strip() for p in msg_text.split("|") if p.strip()] if msg_text else []
-                # Nếu số phần khác → tạo lại labels
-                if len(parts) != len(summary_labels_d):
-                    for lbl in summary_labels_d:
-                        lbl.destroy()
-                    summary_labels_d.clear()
-                    import math
-                    n_rows = math.ceil(len(parts) / 2) if parts else 3
-                    for idx in range(len(parts)):
-                        lbl = tk.Label(summary_frame, text="-", font=("Segoe UI", 9),
-                                       bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W)
-                        lbl.grid(row=idx % n_rows, column=idx // n_rows, sticky=tk.W, padx=(0, 24))
-                        summary_labels_d.append(lbl)
-                # Cập nhật text
-                for idx, part in enumerate(parts):
-                    summary_labels_d[idx].config(text=part)
+                kh_code = main_header.get('KUNNR', '').lstrip('0')
+                info_strip.show([
+                    ("Khách hàng", f"{kh_code} - {main_header.get('NAME1', '')}"),
+                    ("Nhóm", main_header.get("KDGRP_TEXT", "")),
+                    ("Nhân viên", main_header.get("TEN_NV", "")),
+                    *ui.split_message(summary.get("message", "")),
+                ], ui.first_warning(warnings))
 
                 # Main SO table
-                lbl_main_title.config(text=f"SO Chính: {main_so}  ({len(main_rows)} SP)")
+                card_main.title.config(text=f"SO Chính: {main_so}  ({len(main_rows)} SP)")
                 _fill_tree(tree_main, main_rows)
 
                 # Sub SO table
-                lbl_sub_title.config(text=f"SO Phụ: {sub_so}  ({len(sub_rows)} SP)")
+                card_sub.title.config(text=f"SO Phụ: {sub_so}  ({len(sub_rows)} SP)")
                 _fill_tree(tree_sub, sub_rows)
 
                 lbl_status_d.config(text=f"  SO Chính: {main_so} ({len(main_rows)} SP)  |  SO Phụ: {sub_so} ({len(sub_rows)} SP)")
-
-                # Warnings
-                if warnings:
-                    warn_text = warnings[0] if isinstance(warnings, list) and len(warnings) > 0 else str(warnings)
-                    lbl_warning_d.config(text=f"⚠ {warn_text}")
-                    lbl_warning_d.pack(fill=tk.X, padx=20, pady=(2, 0))
-                else:
-                    lbl_warning_d.config(text="")
-                    lbl_warning_d.pack_forget()
 
             root.after(0, _update_ui)
         threading.Thread(target=_fetch, daemon=True).start()
@@ -259,136 +220,44 @@ def build(root, frame_d):
     #  UI
     # ==================================================================
 
-    # ---- Card tìm kiếm ----
-    card_search = tk.Frame(frame_d, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_search.pack(fill=tk.X, padx=16, pady=(16, 8))
+    # ---- Form ----
+    form, info_area = ui.form_card(frame_d)
 
-    inner_search = tk.Frame(card_search, bg=CARD_BG)
-    inner_search.pack(fill=tk.X, padx=20, pady=16)
-
-    tk.Label(inner_search, text="SO Chính", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=0, padx=(0, 8), sticky=tk.W)
-    entry_main = tk.Entry(
-        inner_search, width=20, font=("Segoe UI", 11), relief=tk.FLAT,
-        bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-    entry_main.grid(row=1, column=0, padx=(0, 16), pady=(4, 0), ipady=5, sticky=tk.W)
+    entry_main = ttk.Entry(ui.field(form, "SO Chính"), width=20, font=ui.FONT_FIELD)
+    entry_main.pack()
     entry_main.bind("<Return>", on_compare)
 
-    tk.Label(inner_search, text="SO Phụ", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=1, padx=(0, 8), sticky=tk.W)
-    entry_sub = tk.Entry(
-        inner_search, width=20, font=("Segoe UI", 11), relief=tk.FLAT,
-        bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-    entry_sub.grid(row=1, column=1, padx=(0, 16), pady=(4, 0), ipady=5, sticky=tk.W)
+    entry_sub = ttk.Entry(ui.field(form, "SO Phụ", gap=8), width=20, font=ui.FONT_FIELD)
+    entry_sub.pack()
     entry_sub.bind("<Return>", on_compare)
+    ui.button(form, "So sánh", on_compare).pack(side=tk.LEFT, anchor=tk.S)
 
-    btn_update_d = tk.Button(
-        inner_search, text="Đổ giá SAP", font=("Segoe UI", 10, "bold"),
-        bg=BTN_SUCCESS, fg="white", activebackground=BTN_SUCCESS_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=16, pady=4, command=do_update_price_d)
-    btn_update_d.grid(row=1, column=2, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_update_d.bind("<Enter>", lambda e: on_enter_btn(e, BTN_SUCCESS_HOVER))
-    btn_update_d.bind("<Leave>", lambda e: on_leave_btn(e, BTN_SUCCESS))
+    btn_update_d = ui.button(form, "Đổ giá SAP", do_update_price_d, "Primary")
+    btn_update_d.pack(side=tk.RIGHT, anchor=tk.S)
 
-    lbl_info_d = tk.Label(inner_search, text="", font=("Segoe UI", 9, "bold"), bg=CARD_BG, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_info_d.grid(row=1, column=3, padx=(16, 0), pady=(4, 0), sticky=tk.W)
+    info_strip = ui.InfoStrip(info_area, columns=5)
 
-    # ---- Summary (giữa search và bảng) ----
-    summary_frame = tk.Frame(frame_d, bg=BG_COLOR)
-    summary_frame.pack(fill=tk.X, padx=20, pady=(4, 0))
+    # ---- Dòng trạng thái ----
+    lbl_status_d = ui.status_bar(frame_d, "Nhập SO Chính và SO Phụ rồi nhấn Enter")
 
-    summary_labels_d = []
-    for _i in range(6):
-        lbl = tk.Label(summary_frame, text="-", font=("Segoe UI", 9),
-                       bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W)
-        lbl.grid(row=_i % 3, column=_i // 3, sticky=tk.W, padx=(0, 24))
-        summary_labels_d.append(lbl)
+    # ---- 2 bảng, kéo thanh giữa để chia lại chiều cao ----
+    pane = tk.PanedWindow(frame_d, orient=tk.VERTICAL, bg=ui.BG, bd=0,
+                          sashwidth=ui.px(12), sashrelief=tk.FLAT)
+    pane.pack(fill=tk.BOTH, expand=True, padx=ui.px(16), pady=(ui.px(12), 0))
 
-    lbl_warning_d = tk.Label(frame_d, text="", font=("Segoe UI", 9), bg=BG_COLOR, fg="#c62828", anchor=tk.W)
+    card_main = ui.TableCard(pane, "SO Chính", COLUMNS, height=5,
+                             empty_text="Sản phẩm của SO Chính sẽ hiện ở đây")
+    pane.add(card_main, stretch="always", minsize=ui.px(120))
+    tree_main = card_main.tree
 
-    # ---- Khu vực 2 bảng (dùng PanedWindow cho chia đôi) ----
-    pane = tk.PanedWindow(frame_d, orient=tk.VERTICAL, bg=BG_COLOR, sashwidth=6, sashrelief=tk.FLAT)
-    pane.pack(fill=tk.BOTH, expand=True, padx=16, pady=(1, 8))
-
-    # ---- Bảng SO Chính ----
-    frame_main = tk.Frame(pane, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    pane.add(frame_main, stretch="always")
-
-    lbl_main_title = tk.Label(frame_main, text="SO Chính", font=("Segoe UI", 10, "bold"),
-                              bg=CARD_BG, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_main_title.pack(fill=tk.X, padx=12, pady=(8, 0))
-
-    tbl_main = tk.Frame(frame_main, bg=CARD_BG)
-    tbl_main.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
-
-    cols = ("stt", "masp", "tensp", "soluong", "thue", "dongia", "gia_cu", "gia_moi", "dieu_kien", "nhom_nganh")
-    tree_main = ttk.Treeview(tbl_main, columns=cols, show="headings", height=7, style="Custom.Treeview", selectmode="extended")
-    _setup_tree(tree_main)
-    tree_main.tag_configure("even", background=ROW_EVEN)
-    tree_main.tag_configure("odd", background=ROW_ODD)
-
-    sb_main = ttk.Scrollbar(tbl_main, orient=tk.VERTICAL, command=tree_main.yview, style="Custom.Vertical.TScrollbar")
-    tree_main.configure(yscrollcommand=sb_main.set)
-    tree_main.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    sb_main.pack(side=tk.RIGHT, fill=tk.Y)
-
-    # ---- Bảng SO Phụ ----
-    frame_sub = tk.Frame(pane, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    pane.add(frame_sub, stretch="always")
-
-    lbl_sub_title = tk.Label(frame_sub, text="SO Phụ", font=("Segoe UI", 10, "bold"),
-                             bg=CARD_BG, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_sub_title.pack(fill=tk.X, padx=12, pady=(8, 0))
-
-    tbl_sub = tk.Frame(frame_sub, bg=CARD_BG)
-    tbl_sub.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
-
-    tree_sub = ttk.Treeview(tbl_sub, columns=cols, show="headings", height=7, style="Custom.Treeview", selectmode="extended")
-    _setup_tree(tree_sub)
-    tree_sub.tag_configure("even", background=ROW_EVEN)
-    tree_sub.tag_configure("odd", background=ROW_ODD)
-
-    sb_sub = ttk.Scrollbar(tbl_sub, orient=tk.VERTICAL, command=tree_sub.yview, style="Custom.Vertical.TScrollbar")
-    tree_sub.configure(yscrollcommand=sb_sub.set)
-    tree_sub.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    sb_sub.pack(side=tk.RIGHT, fill=tk.Y)
-
-    # ---- Status bar ----
-    status_bar_d = tk.Frame(frame_d, bg=STATUS_BG, height=32)
-    status_bar_d.pack(fill=tk.X, padx=16, pady=(0, 12))
-    status_bar_d.pack_propagate(False)
-
-    lbl_status_d = tk.Label(status_bar_d, text="  Nhập SO Chính và SO Phụ rồi nhấn Enter",
-                            font=("Segoe UI", 9), bg=STATUS_BG, fg="#5d6d7e", anchor=tk.W)
-    lbl_status_d.pack(fill=tk.X, padx=8, pady=5)
+    card_sub = ui.TableCard(pane, "SO Phụ", COLUMNS, height=5,
+                            empty_text="Sản phẩm của SO Phụ sẽ hiện ở đây. Chọn dòng tại bảng này để đổ giá.")
+    pane.add(card_sub, stretch="always", minsize=ui.px(120))
+    tree_sub = card_sub.tree
+    tree_sub.align_with(tree_main)
 
     # ---- Bindings ----
     bind_tree_shortcuts(root, tree_main, masp_col_index=1, lbl_status=lbl_status_d)
     paste_and_select_sub = bind_tree_shortcuts(root, tree_sub, masp_col_index=1, lbl_status=lbl_status_d)
 
     return SimpleNamespace(entry_main=entry_main, entry_sub=entry_sub, lbl_status_d=lbl_status_d, paste_and_select_sub=paste_and_select_sub)
-
-
-def _setup_tree(tree):
-    """Cấu hình heading + column chung cho cả 2 bảng."""
-    tree.heading("stt", text="STT")
-    tree.heading("masp", text="Mã SP")
-    tree.heading("tensp", text="Tên SP")
-    tree.heading("soluong", text="Số lượng")
-    tree.heading("thue", text="Thuế")
-    tree.heading("dongia", text="Giá cũ")
-    tree.heading("gia_cu", text="Tổng")
-    tree.heading("gia_moi", text="Giá mới")
-    tree.heading("dieu_kien", text="Điều kiện")
-    tree.heading("nhom_nganh", text="Nhóm ngành")
-
-    tree.column("stt", width=40, anchor=tk.CENTER, minwidth=35)
-    tree.column("masp", width=100, anchor=tk.CENTER, minwidth=70)
-    tree.column("tensp", width=200, anchor=tk.W, minwidth=120)
-    tree.column("soluong", width=70, anchor=tk.CENTER, minwidth=50)
-    tree.column("thue", width=90, anchor=tk.CENTER, minwidth=60)
-    tree.column("dongia", width=80, anchor=tk.E, minwidth=60)
-    tree.column("gia_cu", width=90, anchor=tk.E, minwidth=60)
-    tree.column("gia_moi", width=80, anchor=tk.E, minwidth=60)
-    tree.column("dieu_kien", width=120, anchor=tk.W, minwidth=80)
-    tree.column("nhom_nganh", width=120, anchor=tk.W, minwidth=80)

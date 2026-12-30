@@ -5,12 +5,10 @@ import threading
 import os
 from types import SimpleNamespace
 
+from helper import ui
 from helper.functions import (
-    BG_COLOR, TEXT_COLOR, CARD_BG, STATUS_BG,
-    ROW_EVEN, ROW_ODD, BTN_SUCCESS, BTN_SUCCESS_HOVER,
     CUSTOMER_GROUP_MAP,
     _get_or_create_sap_session, reset_sap_session,
-    on_enter_btn, on_leave_btn,
     bind_tree_shortcuts,
 )
 
@@ -20,33 +18,8 @@ def build(root, frame_c):
 
     CURRENT_DATA_C = []
 
-    # ---- Loading overlay ----
-    _state = {"frame": None, "label": None, "anim_id": None, "dots": 0}
-
-    def show_loading_c(msg="Đang tải dữ liệu"):
-        hide_loading_c()
-        _state["dots"] = 0
-        _state["frame"] = tk.Frame(frame_c, bg=BG_COLOR)
-        _state["frame"].place(relx=0.5, rely=0.55, anchor=tk.CENTER, width=300, height=80)
-        _state["label"] = tk.Label(
-            _state["frame"], text=msg, font=("Segoe UI", 12), bg=BG_COLOR, fg=TEXT_COLOR)
-        _state["label"].pack(expand=True)
-        _animate(msg)
-
-    def _animate(base_msg):
-        if _state["label"] and _state["label"].winfo_exists():
-            _state["dots"] = (_state["dots"] % 3) + 1
-            _state["label"].config(text=base_msg + "." * _state["dots"])
-            _state["anim_id"] = root.after(400, lambda: _animate(base_msg))
-
-    def hide_loading_c():
-        if _state["anim_id"]:
-            root.after_cancel(_state["anim_id"])
-            _state["anim_id"] = None
-        if _state["frame"]:
-            _state["frame"].destroy()
-            _state["frame"] = None
-            _state["label"] = None
+    loading = ui.Loading(frame_c)
+    show_loading_c, hide_loading_c = loading.show, loading.hide
 
     # ---- Logic functions ----
     def download_template_c():
@@ -242,86 +215,32 @@ def build(root, frame_c):
                 root.after(0, lambda: btn_update_c.config(state=tk.NORMAL, text="Đổ giá SAP"))
         threading.Thread(target=_run, daemon=True).start()
 
-    # ---- UI: Card tìm kiếm ----
-    card_search_c = tk.Frame(frame_c, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_search_c.pack(fill=tk.X, padx=16, pady=(16, 8))
-
-    inner_search_c = tk.Frame(card_search_c, bg=CARD_BG)
-    inner_search_c.pack(fill=tk.X, padx=20, pady=16)
-
-    tk.Label(inner_search_c, text="Nhóm khách hàng", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=0, padx=(0, 24), sticky=tk.W)
+    # ---- UI: Form ----
+    form, _ = ui.form_card(frame_c)
 
     cmb_group = ttk.Combobox(
-        inner_search_c, values=list(CUSTOMER_GROUP_MAP.keys()), width=30, font=("Segoe UI", 11),
-        state="readonly")
+        ui.field(form, "Nhóm khách hàng"), values=list(CUSTOMER_GROUP_MAP.keys()), width=30,
+        font=ui.FONT_FIELD, state="readonly")
     cmb_group.current(0)
-    cmb_group.grid(row=1, column=0, padx=(0, 16), pady=(4, 0), ipady=3, sticky=tk.W)
+    cmb_group.pack()
 
-    BTN_IMPORT = "#2980b9"
-    BTN_IMPORT_HOVER = "#3498db"
-    BTN_TEMPLATE = "#8e44ad"
-    BTN_TEMPLATE_HOVER = "#9b59b6"
+    ui.button(form, "Nạp file Excel", load_excel_file_c).pack(side=tk.LEFT, anchor=tk.S, padx=(0, ui.px(8)))
+    ui.button(form, "Tải template mẫu", download_template_c).pack(side=tk.LEFT, anchor=tk.S)
 
-    btn_load_excel = tk.Button(
-        inner_search_c, text="📂 Nạp file Excel", font=("Segoe UI", 10, "bold"),
-        bg=BTN_IMPORT, fg="white", activebackground=BTN_IMPORT_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=12, pady=4, command=load_excel_file_c)
-    btn_load_excel.grid(row=1, column=1, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_load_excel.bind("<Enter>", lambda e: on_enter_btn(e, BTN_IMPORT_HOVER))
-    btn_load_excel.bind("<Leave>", lambda e: on_leave_btn(e, BTN_IMPORT))
+    btn_update_c = ui.button(form, "Đổ giá SAP", do_update_price_c, "Primary")
+    btn_update_c.pack(side=tk.RIGHT, anchor=tk.S)
 
-    btn_template = tk.Button(
-        inner_search_c, text="📥 Tải template mẫu", font=("Segoe UI", 10, "bold"),
-        bg=BTN_TEMPLATE, fg="white", activebackground=BTN_TEMPLATE_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=12, pady=4, command=download_template_c)
-    btn_template.grid(row=1, column=2, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_template.bind("<Enter>", lambda e: on_enter_btn(e, BTN_TEMPLATE_HOVER))
-    btn_template.bind("<Leave>", lambda e: on_leave_btn(e, BTN_TEMPLATE))
+    # ---- Dòng trạng thái ----
+    lbl_status_c = ui.status_bar(frame_c)
 
-    btn_update_c = tk.Button(
-        inner_search_c, text="Đổ giá SAP", font=("Segoe UI", 10, "bold"),
-        bg=BTN_SUCCESS, fg="white", activebackground=BTN_SUCCESS_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=16, pady=4, command=do_update_price_c)
-    btn_update_c.grid(row=1, column=3, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_update_c.bind("<Enter>", lambda e: on_enter_btn(e, BTN_SUCCESS_HOVER))
-    btn_update_c.bind("<Leave>", lambda e: on_leave_btn(e, BTN_SUCCESS))
-
-    # ---- UI: Card bảng dữ liệu ----
-    card_table_c = tk.Frame(frame_c, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_table_c.pack(fill=tk.BOTH, expand=True, padx=16, pady=(8, 8))
-
-    tbl_frame_c = tk.Frame(card_table_c, bg=CARD_BG)
-    tbl_frame_c.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
-
-    columns_c = ("stt", "masp", "gia")
-    tree_c = ttk.Treeview(tbl_frame_c, columns=columns_c, show="headings", height=14, style="Custom.Treeview", selectmode="extended")
-
-    tree_c.heading("stt", text="STT")
-    tree_c.heading("masp", text="Mã SP")
-    tree_c.heading("gia", text="Giá (VNĐ)")
-
-    tree_c.column("stt", width=80, anchor=tk.CENTER, minwidth=50)
-    tree_c.column("masp", width=250, anchor=tk.CENTER, minwidth=120)
-    tree_c.column("gia", width=250, anchor=tk.E, minwidth=120)
-
-    tree_c.tag_configure("odd", background=ROW_ODD)
-    tree_c.tag_configure("even", background=ROW_EVEN)
-
-    tbl_frame_c.columnconfigure(0, weight=1)
-    tbl_frame_c.rowconfigure(0, weight=1)
-    scrollbar_c = ttk.Scrollbar(tbl_frame_c, orient=tk.VERTICAL, command=tree_c.yview, style="Custom.Vertical.TScrollbar")
-    tree_c.configure(yscrollcommand=scrollbar_c.set)
-    tree_c.grid(row=0, column=0, sticky="nsew")
-    scrollbar_c.grid(row=0, column=1, sticky="ns")
-
-    # ---- Status bar ----
-    status_bar_c = tk.Frame(frame_c, bg=STATUS_BG, height=32)
-    status_bar_c.pack(fill=tk.X, padx=16, pady=(0, 12))
-    status_bar_c.pack_propagate(False)
-
-    lbl_status_c = tk.Label(status_bar_c, text="", font=("Segoe UI", 9), bg=STATUS_BG, fg="#5d6d7e", anchor=tk.W)
-    lbl_status_c.pack(fill=tk.X, padx=8, pady=5)
+    # ---- UI: Bảng dữ liệu ----
+    card_table_c = ui.TableCard(frame_c, "Danh sách giá từ Excel", [
+        ("stt", "STT", 70, tk.CENTER, False),
+        ("masp", "Mã SP", 260, tk.W, True),
+        ("gia", "Giá (VNĐ)", 200, tk.E, False),
+    ], empty_text="Nạp file Excel gồm 2 cột: Mã SP và Giá.\nChưa có file? Tải template mẫu ở trên.")
+    card_table_c.pack(fill=tk.BOTH, expand=True, padx=ui.px(16), pady=(ui.px(12), 0))
+    tree_c = card_table_c.tree
 
     # ---- Bindings ----
     paste_and_select_c = bind_tree_shortcuts(root, tree_c, masp_col_index=1, lbl_status=lbl_status_c)

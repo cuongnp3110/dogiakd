@@ -2,6 +2,8 @@ import os
 import sys
 import json
 import re
+import ssl
+import certifi
 import urllib.request
 import urllib.parse
 import configparser
@@ -55,7 +57,7 @@ CUSTOMER_GROUP_MAP = {
     "T3 - Trang trại loại B3": "T3",
     "T5 - Trang trại loại B2": "T5",
     "T6 - Trang trại loại B1": "T6",
-    "T7 - Trang trại loại TT": "T7",
+    "T7 - Trang trại loại B0": "T7",
     "T8 - Trang trại loại C": "T8",
     "Z1 - Đại lý loại I": "Z1",
     "Z2 - Đại lý loại II": "Z2",
@@ -100,13 +102,21 @@ def _parse_ver(v):
 VERSION = _read_version()
 
 
+def _ssl_ctx():
+    """Tạo SSL context bỏ qua verify certificate (internal API server)."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
 # ==================== API ====================
 def _api_get(url):
     """Gọi GET API với bearer token."""
     req = urllib.request.Request(url)
     req.add_header("Authorization", f"Bearer {API_TOKEN}")
     req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=15, context=_ssl_ctx()) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -118,7 +128,7 @@ def fetch_compare_so(main_vbeln, sub_vbeln):
         req = urllib.request.Request(url, data=data, method="POST")
         req.add_header("Authorization", f"Bearer {API_TOKEN}")
         req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx()) as resp:
             body = json.loads(resp.read().decode("utf-8"))
         if body.get("success") and body.get("data"):
             return body["data"], None
@@ -142,7 +152,7 @@ def fetch_supplementary_so(main_vbeln, items_json):
         req = urllib.request.Request(url, data=data, method="POST")
         req.add_header("Authorization", f"Bearer {API_TOKEN}")
         req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx()) as resp:
             body = json.loads(resp.read().decode("utf-8"))
         if body.get("success"):
             return body.get("data"), None
@@ -197,8 +207,10 @@ def fetch_prices_from_api(customer_code, sale_org):
                     "masp": p.get("productCode", ""),
                     "tensp": p.get("productName", ""),
                     "gia": p.get("price", 0),
+                    "ghi_chu": p.get("note", ""),
                 })
-            return result, data.get("customerName", ""), None
+            customer_info = f"{data.get('customerName', '')} - {data.get('typeCustomer', '')}"
+            return result, customer_info, None
         else:
             return [], "", body.get("message", "Không có dữ liệu")
     except urllib.error.HTTPError as e:
