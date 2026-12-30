@@ -5,18 +5,12 @@ import threading
 import json
 from types import SimpleNamespace
 
+from helper import ui
 from helper.functions import (
-    BG_COLOR, ACCENT, ACCENT_HOVER, TEXT_COLOR, CARD_BG, STATUS_BG,
-    ROW_EVEN, ROW_ODD,
-    BTN_SUCCESS, BTN_SUCCESS_HOVER,
     fetch_supplementary_so,
     _get_or_create_sap_session, reset_sap_session,
-    on_enter_btn, on_leave_btn,
     bind_tree_shortcuts,
 )
-
-HEADER_BG = "#1b3a5c"
-HEADER_FG = "#ffffff"
 
 
 def build(root, frame_e):
@@ -24,125 +18,47 @@ def build(root, frame_e):
 
     CURRENT_DATA_E = {}  # Lưu thông tin mainSO từ API response
 
-    # ---- Card SO Chính ----
-    card_search = tk.Frame(frame_e, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_search.pack(fill=tk.X, padx=16, pady=(16, 8))
+    # ---- Form ----
+    form, info_area = ui.form_card(frame_e)
 
-    inner_search = tk.Frame(card_search, bg=CARD_BG)
-    inner_search.pack(fill=tk.X, padx=20, pady=16)
+    entry_main_e = ttk.Entry(ui.field(form, "SO Chính", gap=8), width=20, font=ui.FONT_FIELD)
+    entry_main_e.pack()
+    entry_main_e.bind("<Return>", lambda e: open_input_modal())
+    ui.button(form, "Nhập mã SP", lambda: open_input_modal()).pack(side=tk.LEFT, anchor=tk.S)
 
-    tk.Label(inner_search, text="SO Chính", font=("Segoe UI", 10, "bold"),
-             bg=CARD_BG, fg=TEXT_COLOR).grid(row=0, column=0, padx=(0, 8), sticky=tk.W)
-    entry_main_e = tk.Entry(
-        inner_search, width=20, font=("Segoe UI", 11), relief=tk.FLAT,
-        bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-    entry_main_e.grid(row=1, column=0, padx=(0, 16), pady=(4, 0), ipady=5, sticky=tk.W)
-
-    btn_open_modal = tk.Button(
-        inner_search, text="Nhập mã SP", font=("Segoe UI", 10, "bold"),
-        bg=ACCENT, fg="white", activebackground=ACCENT_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=16, pady=4,
-        command=lambda: open_input_modal())
-    btn_open_modal.grid(row=1, column=1, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_open_modal.bind("<Enter>", lambda e: on_enter_btn(e, ACCENT_HOVER))
-    btn_open_modal.bind("<Leave>", lambda e: on_leave_btn(e, ACCENT))
-
-    btn_update_e = tk.Button(
-        inner_search, text="Đổ giá SAP", font=("Segoe UI", 10, "bold"),
-        bg=BTN_SUCCESS, fg="white", activebackground=BTN_SUCCESS_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=16, pady=4, command=lambda: do_update_price_e())
-    btn_update_e.grid(row=1, column=2, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_update_e.bind("<Enter>", lambda e: on_enter_btn(e, BTN_SUCCESS_HOVER))
-    btn_update_e.bind("<Leave>", lambda e: on_leave_btn(e, BTN_SUCCESS))
-
-    lbl_info_e = tk.Label(inner_search, text="", font=("Segoe UI", 9, "bold"),
-                          bg=CARD_BG, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_info_e.grid(row=1, column=3, padx=(8, 0), pady=(4, 0), sticky=tk.W)
-
-    # ---- Summary ----
-    summary_frame = tk.Frame(frame_e, bg=BG_COLOR)
-    summary_frame.pack(fill=tk.X, padx=20, pady=(4, 0))
-
-    summary_labels_e = []
-    for _i in range(6):
-        lbl = tk.Label(summary_frame, text="", font=("Segoe UI", 9),
-                       bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W)
-        lbl.grid(row=_i % 3, column=_i // 3, sticky=tk.W, padx=(0, 24))
-        summary_labels_e.append(lbl)
-
-    # ---- Bảng kết quả items_price ----
-    card_table = tk.Frame(frame_e, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_table.pack(fill=tk.BOTH, expand=True, padx=16, pady=(4, 8))
-
-    header_table = tk.Frame(card_table, bg=CARD_BG)
-    header_table.pack(fill=tk.X, padx=12, pady=(8, 0))
-
-    lbl_table_title = tk.Label(header_table, text="Danh sách mã SP bổ sung",
-                               font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_table_title.pack(side=tk.LEFT)
+    btn_update_e = ui.button(form, "Đổ giá SAP", lambda: do_update_price_e(), "Primary")
+    btn_update_e.pack(side=tk.RIGHT, anchor=tk.S)
 
     def _clear_table():
         for row in tree_result.get_children():
             tree_result.delete(row)
-        lbl_table_title.config(text="Danh sách mã SP bổ sung")
-        lbl_info_e.config(text="")
-        for lbl in summary_labels_e:
-            lbl.config(text="")
+        card_table.title.config(text="Danh sách mã SP bổ sung")
+        info_strip.show([])
         CURRENT_DATA_E.clear()
         lbl_status_e.config(text="  Đã xóa danh sách")
 
-    BTN_CLR_BG = "#e74c3c"
-    BTN_CLR_HOVER = "#c0392b"
-    btn_clear = tk.Button(
-        header_table, text="Xóa danh sách", font=("Segoe UI", 9),
-        bg=BTN_CLR_BG, fg="white", activebackground=BTN_CLR_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=10, pady=1, command=_clear_table)
-    btn_clear.pack(side=tk.RIGHT)
-    btn_clear.bind("<Enter>", lambda e: on_enter_btn(e, BTN_CLR_HOVER))
-    btn_clear.bind("<Leave>", lambda e: on_leave_btn(e, BTN_CLR_BG))
+    ui.button(form, "Xóa danh sách", _clear_table, "Danger").pack(side=tk.RIGHT, anchor=tk.S, padx=(0, ui.px(8)))
 
-    tbl_frame = tk.Frame(card_table, bg=CARD_BG)
-    tbl_frame.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
+    info_strip = ui.InfoStrip(info_area, columns=5)
 
-    cols_e = ("stt", "masp", "soluong", "nhom_nganh", "gia", "dieu_kien", "price_source")
-    tree_result = ttk.Treeview(tbl_frame, columns=cols_e, show="headings",
-                               height=12, style="Custom.Treeview", selectmode="extended")
-    tree_result.heading("stt", text="STT")
-    tree_result.heading("masp", text="Mã SP")
-    tree_result.heading("soluong", text="Số lượng")
-    tree_result.heading("nhom_nganh", text="Nhóm ngành")
-    tree_result.heading("gia", text="Đơn giá")
-    tree_result.heading("dieu_kien", text="Điều kiện")
-    tree_result.heading("price_source", text="Nguồn giá")
+    # ---- Dòng trạng thái ----
+    lbl_status_e = ui.status_bar(frame_e, "Nhập SO Chính rồi nhấn Nhập mã SP")
 
-    tree_result.column("stt", width=45, anchor=tk.CENTER, minwidth=35)
-    tree_result.column("masp", width=110, anchor=tk.CENTER, minwidth=80)
-    tree_result.column("soluong", width=80, anchor=tk.CENTER, minwidth=60)
-    tree_result.column("nhom_nganh", width=160, anchor=tk.W, minwidth=100)
-    tree_result.column("gia", width=100, anchor=tk.E, minwidth=70)
-    tree_result.column("dieu_kien", width=180, anchor=tk.W, minwidth=100)
-    tree_result.column("price_source", width=100, anchor=tk.CENTER, minwidth=70)
-
-    tree_result.tag_configure("even", background=ROW_EVEN)
-    tree_result.tag_configure("odd", background=ROW_ODD)
-
-    sb_result = ttk.Scrollbar(tbl_frame, orient=tk.VERTICAL, command=tree_result.yview,
-                              style="Custom.Vertical.TScrollbar")
-    tree_result.configure(yscrollcommand=sb_result.set)
-    tree_result.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    sb_result.pack(side=tk.RIGHT, fill=tk.Y)
-
-    # ---- Status bar ----
-    status_bar_e = tk.Frame(frame_e, bg=STATUS_BG, height=32)
-    status_bar_e.pack(fill=tk.X, padx=16, pady=(0, 12))
-    status_bar_e.pack_propagate(False)
-
-    lbl_status_e = tk.Label(status_bar_e, text="  Nhập SO Chính rồi nhấn Nhập mã SP",
-                            font=("Segoe UI", 9), bg=STATUS_BG, fg="#5d6d7e", anchor=tk.W)
-    lbl_status_e.pack(fill=tk.X, padx=8, pady=5)
+    # ---- Bảng kết quả items_price ----
+    card_table = ui.TableCard(frame_e, "Danh sách mã SP bổ sung", [
+        ("stt", "STT", 60, tk.CENTER, False),
+        ("masp", "Mã SP", 140, tk.W, False),
+        ("soluong", "Số lượng", 90, tk.E, False),
+        ("nhom_nganh", "Nhóm ngành", 200, tk.W, True),
+        ("gia", "Đơn giá", 120, tk.E, False),
+        ("dieu_kien", "Điều kiện", 240, tk.W, True),
+        ("price_source", "Nguồn giá", 130, tk.W, False),
+    ], empty_text="Nhập SO Chính rồi nhấn Nhập mã SP để thêm sản phẩm")
+    card_table.pack(fill=tk.BOTH, expand=True, padx=ui.px(16), pady=(ui.px(12), 0))
+    tree_result = card_table.tree
 
     # ---- Bindings ----
-    bind_tree_shortcuts(root, tree_result, masp_col_index=1, lbl_status=lbl_status_e)
+    paste_and_select_e = bind_tree_shortcuts(root, tree_result, masp_col_index=1, lbl_status=lbl_status_e)
 
     # ---- Helpers ----
     def _fill_result(items_price):
@@ -160,24 +76,6 @@ def build(root, frame_e):
             tag = "even" if i % 2 == 0 else "odd"
             tree_result.insert("", tk.END, values=(i, matnr, qty, nhom, net_fmt, note, src), tags=(tag,))
 
-    def _fill_summary(summary):
-        msg_text = summary.get("message", "")
-        parts = [p.strip() for p in msg_text.split("|") if p.strip()] if msg_text else []
-        import math
-        n_rows = max(math.ceil(len(parts) / 2), 3)
-        # Rebuild labels if count differs
-        if len(parts) != len(summary_labels_e):
-            for lbl in summary_labels_e:
-                lbl.destroy()
-            summary_labels_e.clear()
-            for idx in range(len(parts)):
-                lbl = tk.Label(summary_frame, text="", font=("Segoe UI", 9),
-                               bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W)
-                lbl.grid(row=idx % n_rows, column=idx // n_rows, sticky=tk.W, padx=(0, 24))
-                summary_labels_e.append(lbl)
-        for idx, part in enumerate(parts):
-            summary_labels_e[idx].config(text=part)
-
     # ---- Modal nhập mã SP ----
     def open_input_modal():
         main_so = entry_main_e.get().strip()
@@ -188,25 +86,24 @@ def build(root, frame_e):
 
         modal = tk.Toplevel(root)
         modal.title("Nhập mã SP bổ sung")
-        modal.configure(bg=CARD_BG)
+        modal.configure(bg=ui.SURFACE)
         modal.resizable(False, False)
         modal.transient(root)
         modal.grab_set()
 
-        mw, mh = 460, 480
-        modal.geometry(f"{mw}x{mh}+{root.winfo_x() + (root.winfo_width() - mw) // 2}+"
-                       f"{root.winfo_y() + (root.winfo_height() - mh) // 2}")
+        ui.center_on(modal, root, ui.px(480), ui.px(500))
 
-        tk.Label(modal, text=f"SO Chính: {main_so}", font=("Segoe UI", 10, "bold"),
-                 bg=CARD_BG, fg=TEXT_COLOR).pack(padx=16, pady=(12, 4), anchor=tk.W)
+        ui.label(modal, f"SO Chính: {main_so}", font=ui.FONT_BOLD).pack(
+            fill=tk.X, padx=ui.px(20), pady=(ui.px(16), ui.px(8)))
 
         # Scrollable frame for entry rows
-        canvas_frame = tk.Frame(modal, bg=CARD_BG)
-        canvas_frame.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 4))
+        canvas_frame = tk.Frame(modal, bg=ui.SURFACE)
+        canvas_frame.pack(fill=tk.BOTH, expand=True, padx=ui.px(20), pady=(0, ui.px(4)))
 
-        canvas = tk.Canvas(canvas_frame, bg=CARD_BG, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(canvas_frame, orient=tk.VERTICAL, command=canvas.yview)
-        rows_frame = tk.Frame(canvas, bg=CARD_BG)
+        canvas = tk.Canvas(canvas_frame, bg=ui.SURFACE, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(canvas_frame, orient=tk.VERTICAL, command=canvas.yview,
+                                  style="Slim.Vertical.TScrollbar")
+        rows_frame = tk.Frame(canvas, bg=ui.SURFACE)
 
         rows_frame.bind("<Configure>", lambda ev: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=rows_frame, anchor=tk.NW)
@@ -220,21 +117,18 @@ def build(root, frame_e):
         rows_frame.bind("<MouseWheel>", _mw)
 
         # Header
-        tk.Label(rows_frame, text="Mã SP", font=("Segoe UI", 9, "bold"),
-                 bg=CARD_BG, fg=TEXT_COLOR, width=20, anchor=tk.W).grid(row=0, column=0, padx=(0, 8), pady=(0, 4))
-        tk.Label(rows_frame, text="Số lượng", font=("Segoe UI", 9, "bold"),
-                 bg=CARD_BG, fg=TEXT_COLOR, width=12, anchor=tk.W).grid(row=0, column=1, padx=(0, 4), pady=(0, 4))
+        for col, text in enumerate(("Mã SP", "Số lượng")):
+            ui.label(rows_frame, text, fg=ui.MUTED, font=ui.FONT_SMALL).grid(
+                row=0, column=col, sticky=tk.W, pady=(0, ui.px(4)))
 
         modal_rows = []  # list of (entry_masp, entry_qty)
 
         def _add_modal_row():
             r = len(modal_rows) + 1
-            e_m = tk.Entry(rows_frame, width=20, font=("Segoe UI", 10), relief=tk.FLAT,
-                           bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-            e_m.grid(row=r, column=0, padx=(0, 8), pady=2, ipady=3)
-            e_q = tk.Entry(rows_frame, width=12, font=("Segoe UI", 10), relief=tk.FLAT,
-                           bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-            e_q.grid(row=r, column=1, padx=(0, 4), pady=2, ipady=3)
+            e_m = ttk.Entry(rows_frame, width=34, font=ui.FONT)
+            e_m.grid(row=r, column=0, padx=(0, ui.px(8)), pady=ui.px(3))
+            e_q = ttk.Entry(rows_frame, width=16, font=ui.FONT)
+            e_q.grid(row=r, column=1, pady=ui.px(3))
             e_m.bind("<Return>", lambda ev: e_q.focus_set())
             e_q.bind("<Return>", lambda ev: _add_modal_row())
             e_m.bind("<MouseWheel>", _mw)
@@ -249,17 +143,13 @@ def build(root, frame_e):
             _add_modal_row()
 
         # Bottom buttons
-        btn_frame = tk.Frame(modal, bg=CARD_BG)
-        btn_frame.pack(fill=tk.X, padx=16, pady=(4, 12))
+        lbl_modal_status = ui.label(modal, fg=ui.DANGER, font=ui.FONT_SMALL, justify=tk.LEFT,
+                                    wraplength=ui.px(440))
+        lbl_modal_status.pack(fill=tk.X, padx=ui.px(20))
 
-        btn_add_more = tk.Button(
-            btn_frame, text="+ Thêm dòng", font=("Segoe UI", 9),
-            bg="#ecf0f1", fg=TEXT_COLOR, relief=tk.FLAT, cursor="hand2", padx=10, pady=2,
-            command=_add_modal_row)
-        btn_add_more.pack(side=tk.LEFT)
-
-        lbl_modal_status = tk.Label(btn_frame, text="", font=("Segoe UI", 9), bg=CARD_BG, fg="#c0392b")
-        lbl_modal_status.pack(side=tk.LEFT, padx=(12, 0))
+        btn_frame = tk.Frame(modal, bg=ui.SURFACE)
+        btn_frame.pack(fill=tk.X, padx=ui.px(20), pady=(ui.px(8), ui.px(16)))
+        ui.button(btn_frame, "Thêm dòng", _add_modal_row).pack(side=tk.LEFT)
 
         def _do_submit():
             items_list = []
@@ -311,7 +201,7 @@ def build(root, frame_e):
             all_items = list(merged.values())
             items_json = json.dumps(all_items)
             btn_modal_submit.config(state=tk.DISABLED, text="Đang xử lý...")
-            lbl_modal_status.config(text="", fg="#c0392b")
+            lbl_modal_status.config(text="", fg=ui.DANGER)
 
             def _call():
                 data, error = fetch_supplementary_so(main_so, items_json)
@@ -319,7 +209,7 @@ def build(root, frame_e):
                 def _done():
                     btn_modal_submit.config(state=tk.NORMAL, text="Nhập mã")
                     if error:
-                        lbl_modal_status.config(text=f"Lỗi: {error}", fg="#c0392b")
+                        lbl_modal_status.config(text=f"Lỗi: {error}", fg=ui.DANGER)
                     else:
                         modal.destroy()
                         # Hiển thị kết quả
@@ -327,13 +217,10 @@ def build(root, frame_e):
                 root.after(0, _done)
             threading.Thread(target=_call, daemon=True).start()
 
-        btn_modal_submit = tk.Button(
-            btn_frame, text="Nhập mã", font=("Segoe UI", 10, "bold"),
-            bg=BTN_SUCCESS, fg="white", activebackground=BTN_SUCCESS_HOVER, activeforeground="white",
-            relief=tk.FLAT, cursor="hand2", padx=16, pady=4, command=_do_submit)
+        btn_modal_submit = ui.button(btn_frame, "Nhập mã", _do_submit, "Primary")
         btn_modal_submit.pack(side=tk.RIGHT)
-        btn_modal_submit.bind("<Enter>", lambda e: on_enter_btn(e, BTN_SUCCESS_HOVER))
-        btn_modal_submit.bind("<Leave>", lambda e: on_leave_btn(e, BTN_SUCCESS))
+        modal.after(50, modal_rows[0][0].focus_set)
+        canvas.yview_moveto(0)
 
     def _show_results(data, main_so):
         if not isinstance(data, dict):
@@ -347,7 +234,11 @@ def build(root, frame_e):
         kh_name = main_info.get("customerName", "")
         kdgrp = main_info.get("kdgrp", "")
         dealer_label = summary.get("dealerTypeLabel", data.get("dealerType", ""))
-        lbl_info_e.config(text=f"KH: {kh_code} - {kh_name}  |  Loại: {dealer_label} - {kdgrp}")
+        info_strip.show([
+            ("Khách hàng", f"{kh_code} - {kh_name}"),
+            ("Loại", " - ".join(x for x in (dealer_label, kdgrp) if x)),
+            *ui.split_message(summary.get("message", "")),
+        ])
 
         # Lưu thông tin KH cho SAP update
         CURRENT_DATA_E.clear()
@@ -355,13 +246,10 @@ def build(root, frame_e):
         CURRENT_DATA_E["NAME1"] = kh_name
         CURRENT_DATA_E["VKORG"] = main_info.get("salesOrder", "2001")
 
-        # Summary
-        _fill_summary(summary)
-
         # Table
         _fill_result(items_price)
         total = len(tree_result.get_children())
-        lbl_table_title.config(text=f"Danh sách mã SP bổ sung  ({total} SP)")
+        card_table.title.config(text=f"Danh sách mã SP bổ sung  ({total} SP)")
 
         supp = summary.get("supplementary", {})
         lbl_status_e.config(
@@ -463,4 +351,4 @@ def build(root, frame_e):
                 root.after(0, lambda: btn_update_e.config(state=tk.NORMAL, text="Đổ giá SAP"))
         threading.Thread(target=_run, daemon=True).start()
 
-    return SimpleNamespace(entry_main_e=entry_main_e)
+    return SimpleNamespace(entry_main_e=entry_main_e, paste_and_select_e=paste_and_select_e)

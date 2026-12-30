@@ -4,19 +4,17 @@ from tkinter import ttk, messagebox
 import threading
 from types import SimpleNamespace
 
+from helper import ui
 from helper.functions import (
-    BG_COLOR, HEADER_BG, HEADER_FG, ACCENT, TEXT_COLOR, CARD_BG, STATUS_BG,
-    ROW_EVEN, ROW_ODD, ROW_SELECT, BTN_SUCCESS, BTN_SUCCESS_HOVER,
     CHI_NHANH_MAP,
     get_customer_completions, fetch_prices_from_api,
     _get_or_create_sap_session, reset_sap_session,
-    on_enter_btn, on_leave_btn,
     bind_tree_shortcuts,
 )
 
 
 # ==================== Autocomplete Entry ====================
-class AutocompleteEntry(tk.Entry):
+class AutocompleteEntry(ttk.Entry):
     def __init__(self, master, completions, on_select_callback=None, **kwargs):
         super().__init__(master, **kwargs)
         self.completions = completions
@@ -71,18 +69,18 @@ class AutocompleteEntry(tk.Entry):
         if self.lb:
             self.lb.destroy()
         self.lb = tk.Listbox(
-            self.winfo_toplevel(), font=("Segoe UI", 10),
-            bg="white", fg="#2c3e50", selectbackground="#2980b9",
-            selectforeground="white", bd=1, relief=tk.SOLID,
-            highlightthickness=0, exportselection=False
+            self.winfo_toplevel(), font=ui.FONT, height=min(len(matches), 8),
+            bg=ui.SURFACE, fg=ui.TEXT, selectbackground=ui.BRAND,
+            selectforeground="white", bd=0, relief=tk.FLAT, activestyle="none",
+            highlightthickness=1, highlightbackground=ui.FIELD_BORDER,
+            highlightcolor=ui.FIELD_BORDER, exportselection=False
         )
         for m in matches:
-            self.lb.insert(tk.END, m)
+            self.lb.insert(tk.END, f"  {m}")
         x = self.winfo_rootx() - self.winfo_toplevel().winfo_rootx()
-        y = self.winfo_rooty() - self.winfo_toplevel().winfo_rooty() + self.winfo_height()
-        w = max(self.winfo_width(), 350)
-        h = min(len(matches), 8) * 22
-        self.lb.place(x=x, y=y, width=w, height=h)
+        y = self.winfo_rooty() - self.winfo_toplevel().winfo_rooty() + self.winfo_height() + ui.px(2)
+        w = max(self.winfo_width(), ui.px(420))
+        self.lb.place(x=x, y=y, width=w)
         self.lb.lift()
         self.lb.bind("<ButtonRelease-1>", self._on_select)
         self.lb.bind("<Return>", self._on_select)
@@ -124,34 +122,8 @@ def build(root, frame_a):
 
     CURRENT_DATA = []
 
-    # ---- Loading overlay ----
-    _state = {"frame": None, "label": None, "anim_id": None, "dots": 0}
-
-    def show_loading(msg="Đang tải dữ liệu"):
-        hide_loading()
-        _state["dots"] = 0
-        _state["frame"] = tk.Frame(root, bg=BG_COLOR)
-        _state["frame"].place(relx=0.5, rely=0.55, anchor=tk.CENTER, width=300, height=80)
-        _state["label"] = tk.Label(
-            _state["frame"], text=msg, font=("Segoe UI", 12), bg=BG_COLOR, fg=TEXT_COLOR
-        )
-        _state["label"].pack(expand=True)
-        _animate_loading(msg)
-
-    def _animate_loading(base_msg):
-        if _state["label"] and _state["label"].winfo_exists():
-            _state["dots"] = (_state["dots"] % 3) + 1
-            _state["label"].config(text=base_msg + "." * _state["dots"])
-            _state["anim_id"] = root.after(400, lambda: _animate_loading(base_msg))
-
-    def hide_loading():
-        if _state["anim_id"]:
-            root.after_cancel(_state["anim_id"])
-            _state["anim_id"] = None
-        if _state["frame"]:
-            _state["frame"].destroy()
-            _state["frame"] = None
-            _state["label"] = None
+    loading = ui.Loading(frame_a)
+    show_loading, hide_loading = loading.show, loading.hide
 
     # ---- Logic functions ----
     def on_customer_selected(customer_code):
@@ -280,26 +252,14 @@ def build(root, frame_a):
                 root.after(0, lambda: btn_update.config(state=tk.NORMAL, text="Đổ giá SAP"))
         threading.Thread(target=_run, daemon=True).start()
 
-    # ---- UI: Card tìm kiếm ----
-    card_search = tk.Frame(frame_a, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_search.pack(fill=tk.X, padx=16, pady=(16, 8))
+    # ---- UI: Form ----
+    form, _ = ui.form_card(frame_a)
 
-    inner_search = tk.Frame(card_search, bg=CARD_BG)
-    inner_search.pack(fill=tk.X, padx=20, pady=16)
-
-    # Row 0: Labels
-    tk.Label(inner_search, text="Chi nhánh", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=0, padx=(0, 24), sticky=tk.W)
-    tk.Label(inner_search, text="Mã KH", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=1, padx=(0, 24), sticky=tk.W)
-    tk.Label(inner_search, text="Mã SP", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=2, padx=(0, 24), sticky=tk.W)
-
-    # Row 1: Inputs & Buttons
     cmb_chinhanh = ttk.Combobox(
-        inner_search, values=list(CHI_NHANH_MAP.keys()), width=20, font=("Segoe UI", 11), state="readonly")
+        ui.field(form, "Chi nhánh"), values=list(CHI_NHANH_MAP.keys()), width=22,
+        font=ui.FONT_FIELD, state="readonly")
     cmb_chinhanh.current(0)
-    cmb_chinhanh.grid(row=1, column=0, padx=(0, 24), pady=(4, 0), ipady=3, sticky=tk.W)
+    cmb_chinhanh.pack()
 
     def _on_chinhanh_change(event=None):
         chinhanh_code = CHI_NHANH_MAP.get(cmb_chinhanh.get(), "")
@@ -312,66 +272,38 @@ def build(root, frame_a):
     _default_sale_org = CHI_NHANH_MAP.get(list(CHI_NHANH_MAP.keys())[0], "")
 
     entry_makh = AutocompleteEntry(
-        inner_search, completions=get_customer_completions(_default_sale_org),
-        on_select_callback=on_customer_selected,
-        width=18, font=("Segoe UI", 11), relief=tk.FLAT,
-        bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-    entry_makh.grid(row=1, column=1, padx=(0, 24), pady=(4, 0), ipady=5, sticky=tk.W)
+        ui.field(form, "Mã hoặc tên khách hàng", gap=8),
+        completions=get_customer_completions(_default_sale_org),
+        on_select_callback=on_customer_selected, width=26, font=ui.FONT_FIELD)
+    entry_makh.pack()
 
-    entry_masp = tk.Entry(
-        inner_search, width=18, font=("Segoe UI", 11), relief=tk.FLAT,
-        bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-    entry_masp.grid(row=1, column=2, padx=(0, 24), pady=(4, 0), ipady=5, sticky=tk.W)
+    def _search():
+        entry_makh.focus_set()
+        entry_makh._on_enter()
+    ui.button(form, "Xem giá", _search).pack(side=tk.LEFT, anchor=tk.S)
+    ui.separator(form)
+
+    entry_masp = ttk.Entry(ui.field(form, "Lọc theo mã SP"), width=18, font=ui.FONT_FIELD)
+    entry_masp.pack()
     entry_masp.bind("<KeyRelease>", filter_local)
 
-    btn_update = tk.Button(
-        inner_search, text="Đổ giá SAP", font=("Segoe UI", 10, "bold"),
-        bg=BTN_SUCCESS, fg="white", activebackground=BTN_SUCCESS_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=16, pady=4, command=do_update_price)
-    btn_update.grid(row=1, column=3, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_update.bind("<Enter>", lambda e: on_enter_btn(e, BTN_SUCCESS_HOVER))
-    btn_update.bind("<Leave>", lambda e: on_leave_btn(e, BTN_SUCCESS))
+    btn_update = ui.button(form, "Đổ giá SAP", do_update_price, "Primary")
+    btn_update.pack(side=tk.RIGHT, anchor=tk.S)
 
-    # ---- UI: Card bảng dữ liệu ----
-    card_table = tk.Frame(frame_a, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_table.pack(fill=tk.BOTH, expand=True, padx=16, pady=(8, 8))
+    # ---- Dòng trạng thái ----
+    lbl_status = ui.status_bar(frame_a)
 
-    tbl_frame = tk.Frame(card_table, bg=CARD_BG)
-    tbl_frame.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
-
-    columns = ("stt", "makh", "masp", "tensp", "gia", "ghi_chu")
-    tree = ttk.Treeview(tbl_frame, columns=columns, show="headings", height=14, style="Custom.Treeview", selectmode="extended")
-
-    tree.heading("stt", text="STT")
-    tree.heading("makh", text="Mã KH")
-    tree.heading("masp", text="Mã SP")
-    tree.heading("tensp", text="Tên SP")
-    tree.heading("gia", text="Giá (VNĐ)")
-    tree.heading("ghi_chu", text="Ghi chú")
-    tree.column("stt", width=50, anchor=tk.CENTER, minwidth=40)
-    tree.column("makh", width=120, anchor=tk.CENTER, minwidth=80)
-    tree.column("masp", width=120, anchor=tk.CENTER, minwidth=80)
-    tree.column("tensp", width=250, anchor=tk.CENTER, minwidth=150)
-    tree.column("gia", width=130, anchor=tk.CENTER, minwidth=80)
-    tree.column("ghi_chu", width=100, anchor=tk.CENTER, minwidth=50)
-
-    tree.tag_configure("odd", background=ROW_ODD)
-    tree.tag_configure("even", background=ROW_EVEN)
-
-    tbl_frame.columnconfigure(0, weight=1)
-    tbl_frame.rowconfigure(0, weight=1)
-    scrollbar = ttk.Scrollbar(tbl_frame, orient=tk.VERTICAL, command=tree.yview, style="Custom.Vertical.TScrollbar")
-    tree.configure(yscrollcommand=scrollbar.set)
-    tree.grid(row=0, column=0, sticky="nsew")
-    scrollbar.grid(row=0, column=1, sticky="ns")
-
-    # ---- Status bar ----
-    status_bar = tk.Frame(frame_a, bg=STATUS_BG, height=32)
-    status_bar.pack(fill=tk.X, padx=16, pady=(0, 12))
-    status_bar.pack_propagate(False)
-
-    lbl_status = tk.Label(status_bar, text="", font=("Segoe UI", 9), bg=STATUS_BG, fg="#5d6d7e", anchor=tk.W)
-    lbl_status.pack(fill=tk.X, padx=8, pady=5)
+    # ---- UI: Bảng dữ liệu ----
+    card_table = ui.TableCard(frame_a, "Bảng giá khách hàng", [
+        ("stt", "STT", 60, tk.CENTER, False),
+        ("makh", "Mã KH", 130, tk.W, False),
+        ("masp", "Mã SP", 130, tk.W, False),
+        ("tensp", "Tên SP", 380, tk.W, True),
+        ("gia", "Giá (VNĐ)", 140, tk.E, False),
+        ("ghi_chu", "Ghi chú", 240, tk.W, True),
+    ], empty_text="Nhập mã hoặc tên khách hàng rồi nhấn Enter để xem bảng giá")
+    card_table.pack(fill=tk.BOTH, expand=True, padx=ui.px(16), pady=(ui.px(12), 0))
+    tree = card_table.tree
 
     # ---- Bindings ----
     paste_and_select = bind_tree_shortcuts(root, tree, masp_col_index=2, lbl_status=lbl_status)

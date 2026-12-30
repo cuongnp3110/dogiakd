@@ -2,6 +2,8 @@ import os
 import sys
 import json
 import re
+import ssl
+import certifi
 import urllib.request
 import urllib.parse
 import configparser
@@ -100,13 +102,21 @@ def _parse_ver(v):
 VERSION = _read_version()
 
 
+def _ssl_ctx():
+    """Tạo SSL context bỏ qua verify certificate (internal API server)."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
 # ==================== API ====================
 def _api_get(url):
     """Gọi GET API với bearer token."""
     req = urllib.request.Request(url)
     req.add_header("Authorization", f"Bearer {API_TOKEN}")
     req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=15, context=_ssl_ctx()) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -118,7 +128,7 @@ def fetch_compare_so(main_vbeln, sub_vbeln):
         req = urllib.request.Request(url, data=data, method="POST")
         req.add_header("Authorization", f"Bearer {API_TOKEN}")
         req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx()) as resp:
             body = json.loads(resp.read().decode("utf-8"))
         if body.get("success") and body.get("data"):
             return body["data"], None
@@ -142,7 +152,7 @@ def fetch_supplementary_so(main_vbeln, items_json):
         req = urllib.request.Request(url, data=data, method="POST")
         req.add_header("Authorization", f"Bearer {API_TOKEN}")
         req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=_ssl_ctx()) as resp:
             body = json.loads(resp.read().decode("utf-8"))
         if body.get("success"):
             return body.get("data"), None

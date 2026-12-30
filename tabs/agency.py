@@ -4,14 +4,40 @@ from tkinter import ttk, messagebox
 import threading
 from types import SimpleNamespace
 
+from helper import ui
 from helper.functions import (
-    BG_COLOR, ACCENT, TEXT_COLOR, CARD_BG, STATUS_BG,
-    ROW_EVEN, ROW_ODD, BTN_SUCCESS, BTN_SUCCESS_HOVER,
     fetch_sale_order,
     _get_or_create_sap_session, reset_sap_session,
-    on_enter_btn, on_leave_btn,
     bind_tree_shortcuts,
 )
+
+
+def _to_float(val):
+    try:
+        return float(str(val).replace(",", "").strip())
+    except (ValueError, TypeError):
+        return None
+
+
+def _format_quy_doi(it):
+    """Số lượng theo đơn vị quy cách (MEINH), vd mua 400, 1000 = 1 THU → "0.4 THU".
+
+    Quy ước MARM: 1 MEINH = UMREZ / UMREN đơn vị cơ sở
+    ⇒ SL quy đổi = KWMENG × UMREN / UMREZ (giả định KWMENG đang ở đơn vị cơ sở).
+    """
+    meinh = str(it.get("MEINH", "") or "").strip()
+    umrez = _to_float(it.get("UMREZ"))
+    umren = _to_float(it.get("UMREN")) or 1
+    sl = _to_float(it.get("KWMENG"))
+    if not meinh or not umrez or sl is None:
+        return ""
+    # Đơn vị bán đã chính là đơn vị quy cách → không cần quy đổi
+    if meinh.upper() == str(it.get("VRKME", "")).strip().upper():
+        qty = sl
+    else:
+        qty = sl * umren / umrez
+    qty_txt = f"{qty:,.3f}".rstrip("0").rstrip(".")
+    return f"{qty_txt} {meinh}"
 
 
 def build(root, frame_b):
@@ -21,33 +47,8 @@ def build(root, frame_b):
     CURRENT_HEADER_B = {}
     ORIGINAL_PRICES = {}
 
-    # ---- Loading overlay ----
-    _state = {"frame": None, "label": None, "anim_id": None, "dots": 0}
-
-    def show_loading_b(msg="Đang tải dữ liệu"):
-        hide_loading_b()
-        _state["dots"] = 0
-        _state["frame"] = tk.Frame(frame_b, bg=BG_COLOR)
-        _state["frame"].place(relx=0.5, rely=0.55, anchor=tk.CENTER, width=300, height=80)
-        _state["label"] = tk.Label(
-            _state["frame"], text=msg, font=("Segoe UI", 12), bg=BG_COLOR, fg=TEXT_COLOR)
-        _state["label"].pack(expand=True)
-        _animate(msg)
-
-    def _animate(base_msg):
-        if _state["label"] and _state["label"].winfo_exists():
-            _state["dots"] = (_state["dots"] % 3) + 1
-            _state["label"].config(text=base_msg + "." * _state["dots"])
-            _state["anim_id"] = root.after(400, lambda: _animate(base_msg))
-
-    def hide_loading_b():
-        if _state["anim_id"]:
-            root.after_cancel(_state["anim_id"])
-            _state["anim_id"] = None
-        if _state["frame"]:
-            _state["frame"].destroy()
-            _state["frame"] = None
-            _state["label"] = None
+    loading = ui.Loading(frame_b)
+    show_loading_b, hide_loading_b = loading.show, loading.hide
 
     # ---- Logic functions ----
     def on_search_sale_order(event=None):
@@ -101,7 +102,8 @@ def build(root, frame_b):
                     "dongia": dongia, "gia_cu": gia_cu,
                     "gia_moi": gia_moi, "dieu_kien": dieu_kien,
                     "nhom_nganh": nhom_nganh,
-                    "don_vi": don_vi
+                    "don_vi": don_vi,
+                    "quy_doi": _format_quy_doi(it),
                 })
             CURRENT_DATA_B = result
             cust_info = f"{header.get('KUNNR', '').lstrip('0')} - {header.get('NAME1', '')}"
@@ -141,7 +143,8 @@ def build(root, frame_b):
                 tag = "even" if i % 2 == 0 else "odd"
             iid = tree_b.insert("", tk.END, values=(
                 i, item["masp"], item["tensp"], item["soluong"], item.get("don_vi", ""), thue,
-                dongia_fmt, gia_cu_fmt, gia_moi_fmt, tong_moi_fmt, dieu_kien, nhom_nganh
+                dongia_fmt, gia_cu_fmt, gia_moi_fmt, tong_moi_fmt, dieu_kien, nhom_nganh,
+                item.get("quy_doi", ""),  # index 12 — luôn để cuối để không lệch index các cột cũ
             ), tags=(tag,))
             ORIGINAL_PRICES[iid] = {"price": float(item['gia_moi']) if item['gia_moi'] else 0, "tag": tag}
         # Tô đỏ các dòng có Mã SP trùng
@@ -168,7 +171,7 @@ def build(root, frame_b):
             "", "", "TỔNG CỘNG", "", "", "",
             "", f"{sum_cu:,.0f}", "",
             f"{sum_moi:,.0f}",
-            f"CK: {abs(diff):,.0f}", ""
+            f"CK: {abs(diff):,.0f}", "", ""
         ), tags=("summary",))
 
         info_txt = f"  SO: {entry_so.get().strip()}"
@@ -178,22 +181,8 @@ def build(root, frame_b):
             info_txt += f"  |  {branch}"
         info_txt += f"  |  {len(filtered)} sản phẩm"
         lbl_status_b.config(text=info_txt)
-        # Dòng 1: Thông tin đại lý
-        if header:
-            name1 = header.get("NAME1", "")
-            kdgrp_text = header.get("KDGRP_TEXT", "")
-            ten_nv = header.get("TEN_NV", "")
-            parts = []
-            if name1:
-                parts.append(f"Tên đại lý: {name1}")
-            if kdgrp_text:
-                parts.append(f"Nhóm: {kdgrp_text}")
-            if ten_nv:
-                parts.append(f"Tên nhân viên: {ten_nv}")
-            lbl_info_b.config(text="  |  ".join(parts) if parts else "")
-        else:
-            lbl_info_b.config(text="")
-        # Dòng 2: Order summary
+        # Thông tin đại lý + tổng hợp đơn hàng
+        info = []
         if header:
             dealer_type_label = ""
             condition_level = ""
@@ -204,31 +193,17 @@ def build(root, frame_b):
                     condition_level = gs.get("conditionLevel", "")
                 elif isinstance(gs, list) and gs:
                     condition_level = gs[0].get("conditionLevel", "")
-            tong_sp = len(results)
-            sp_dat_muc = len(filtered)
             kdgrp = header.get("KDGRP", "")
-            loai_kh_txt = dealer_type_label
-            if dealer_type_label and kdgrp:
-                loai_kh_txt = f"{dealer_type_label} - {kdgrp}"
-            elif kdgrp:
-                loai_kh_txt = kdgrp
-            lbl_loai_kh_b.config(text=f"Loại khách hàng: {loai_kh_txt}")
-            lbl_tong_sl_b.config(text=f"Tổng số lượng sản phẩm: {tong_sp}")
-            lbl_dieu_kien_b.config(text=f"Điều kiện: {condition_level}")
-            lbl_sp_dat_muc_b.config(text=f"SP đạt mức số lượng: {sp_dat_muc}")
-        else:
-            lbl_loai_kh_b.config(text="Loại khách hàng:")
-            lbl_tong_sl_b.config(text="Tổng số lượng sản phẩm:")
-            lbl_dieu_kien_b.config(text="Điều kiện:")
-            lbl_sp_dat_muc_b.config(text="SP đạt mức số lượng:")
-        # Hiện warning
-        if warnings:
-            warn_text = warnings[0] if isinstance(warnings, list) and len(warnings) > 0 else str(warnings)
-            lbl_warning_b.config(text=f"⚠ {warn_text}")
-            lbl_warning_b.pack(fill=tk.X, padx=20, pady=(2, 0))
-        else:
-            lbl_warning_b.config(text="")
-            lbl_warning_b.pack_forget()
+            info = [
+                ("Tên đại lý", header.get("NAME1", "")),
+                ("Nhóm", header.get("KDGRP_TEXT", "")),
+                ("Tên nhân viên", header.get("TEN_NV", "")),
+                ("Loại khách hàng", " - ".join(x for x in (dealer_type_label, kdgrp) if x)),
+                ("Điều kiện", condition_level),
+                ("Tổng số lượng sản phẩm", len(results)),
+                ("SP đạt mức số lượng", len(filtered)),
+            ]
+        info_strip.show(info, ui.first_warning(warnings))
 
     def do_update_price_b():
         selected = tree_b.selection()
@@ -408,139 +383,66 @@ def build(root, frame_b):
             "", "", "TỔNG CỘNG", "", "", "",
             "", f"{sum_cu:,.0f}", "",
             f"{sum_moi:,.0f}",
-            f"CK: {abs(diff):,.0f}", ""
+            f"CK: {abs(diff):,.0f}", "", ""
         )
         if summary_iid:
             tree_b.item(summary_iid, values=new_vals)
 
-    # ---- UI: Card tìm kiếm ----
-    card_search_b = tk.Frame(frame_b, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_search_b.pack(fill=tk.X, padx=16, pady=(16, 8))
+    # ---- UI: Form ----
+    form, info_area = ui.form_card(frame_b)
 
-    inner_search_b = tk.Frame(card_search_b, bg=CARD_BG)
-    inner_search_b.pack(fill=tk.X, padx=20, pady=16)
-
-    tk.Label(inner_search_b, text="Sale Order", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=0, padx=(0, 24), sticky=tk.W)
-
-    entry_so = tk.Entry(
-        inner_search_b, width=24, font=("Segoe UI", 11), relief=tk.FLAT,
-        bg="#f5f7fa", highlightthickness=1, highlightbackground="#cbd5e1", highlightcolor=ACCENT)
-    entry_so.grid(row=1, column=0, padx=(0, 24), pady=(4, 0), ipady=5, sticky=tk.W)
+    entry_so = ttk.Entry(ui.field(form, "Sale Order", gap=8), width=20, font=ui.FONT_FIELD)
+    entry_so.pack()
     entry_so.bind("<Return>", on_search_sale_order)
-
-    btn_update_b = tk.Button(
-        inner_search_b, text="Đổ giá SAP", font=("Segoe UI", 10, "bold"),
-        bg=BTN_SUCCESS, fg="white", activebackground=BTN_SUCCESS_HOVER, activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=16, pady=4, command=do_update_price_b)
-    btn_update_b.grid(row=1, column=1, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_update_b.bind("<Enter>", lambda e: on_enter_btn(e, BTN_SUCCESS_HOVER))
-    btn_update_b.bind("<Leave>", lambda e: on_leave_btn(e, BTN_SUCCESS))
-
-    # ---- Giảm thêm % ----
-    tk.Label(inner_search_b, text="Giảm thêm (%)", font=("Segoe UI", 10, "bold"), bg=CARD_BG, fg=TEXT_COLOR).grid(
-        row=0, column=2, padx=(16, 0), sticky=tk.W)
+    ui.button(form, "Tải đơn", on_search_sale_order).pack(side=tk.LEFT, anchor=tk.S)
+    ui.separator(form)
 
     spinbox_pct = ttk.Combobox(
-        inner_search_b, values=["1", "2", "3", "4", "5"], width=5,
-        font=("Segoe UI", 11), state="readonly")
+        ui.field(form, "Giảm thêm (%)", gap=8), values=["1", "2", "3", "4", "5"], width=6,
+        font=ui.FONT_FIELD, state="readonly")
     spinbox_pct.set("1")
-    spinbox_pct.grid(row=1, column=2, padx=(16, 4), pady=(4, 0), ipady=5, sticky=tk.W)
+    spinbox_pct.pack()
+    ui.button(form, "Áp dụng giảm", apply_discount_b).pack(side=tk.LEFT, anchor=tk.S, padx=(0, ui.px(8)))
+    ui.button(form, "Bỏ giảm", reset_discount_b).pack(side=tk.LEFT, anchor=tk.S)
 
-    btn_apply_disc = tk.Button(
-        inner_search_b, text="Áp dụng giảm", font=("Segoe UI", 10, "bold"),
-        bg="#e67e22", fg="white", activebackground="#d35400", activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=12, pady=4, command=apply_discount_b)
-    btn_apply_disc.grid(row=1, column=3, padx=(4, 4), pady=(4, 0), ipady=3)
-    btn_apply_disc.bind("<Enter>", lambda e: on_enter_btn(e, "#d35400"))
-    btn_apply_disc.bind("<Leave>", lambda e: on_leave_btn(e, "#e67e22"))
+    btn_update_b = ui.button(form, "Đổ giá SAP", do_update_price_b, "Primary")
+    btn_update_b.pack(side=tk.RIGHT, anchor=tk.S)
 
-    btn_reset_disc = tk.Button(
-        inner_search_b, text="Bỏ giảm", font=("Segoe UI", 10),
-        bg="#95a5a6", fg="white", activebackground="#7f8c8d", activeforeground="white",
-        relief=tk.FLAT, cursor="hand2", padx=10, pady=4, command=reset_discount_b)
-    btn_reset_disc.grid(row=1, column=4, padx=(0, 8), pady=(4, 0), ipady=3)
-    btn_reset_disc.bind("<Enter>", lambda e: on_enter_btn(e, "#7f8c8d"))
-    btn_reset_disc.bind("<Leave>", lambda e: on_leave_btn(e, "#95a5a6"))
+    info_strip = ui.InfoStrip(info_area, columns=4)
 
-    lbl_info_b = tk.Label(inner_search_b, text="", font=("Segoe UI", 9, "bold"), bg=CARD_BG, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_info_b.grid(row=1, column=5, columnspan=2, padx=(16, 0), pady=(4, 0), sticky=tk.W)
+    # ---- Dòng trạng thái ----
+    lbl_status_b = ui.status_bar(frame_b)
 
-    # ---- UI: Thông tin order (giữa search card và bảng) ----
-    summary_frame_b = tk.Frame(frame_b, bg=BG_COLOR)
-    summary_frame_b.pack(fill=tk.X, padx=20, pady=(4, 0))
+    # ---- UI: Bảng dữ liệu ----
+    # "quy_doi" nằm CUỐI danh sách dữ liệu: các hàm đổ giá / giảm giá đọc values theo index cố định
+    # (3 = SL, 6 = Giá cũ, 8 = Giá mới, 9 = Tổng mới). Vị trí hiển thị chỉnh bằng displaycolumns.
+    # Chỉ "Tên SP" co giãn theo cửa sổ; cửa sổ hẹp thì cuộn ngang thay vì bóp mất cột cuối (Nhóm ngành).
+    card_table_b = ui.TableCard(frame_b, "Sản phẩm trong đơn", [
+        ("stt", "STT", 46, tk.CENTER, False),
+        ("masp", "Mã SP", 95, tk.W, False),
+        ("tensp", "Tên SP", 190, tk.W, True),
+        ("soluong", "Số lượng", 74, tk.E, False),
+        ("don_vi", "Đơn vị", 62, tk.W, False),
+        ("thue", "Thuế", 75, tk.W, False),
+        ("dongia", "Giá cũ", 85, tk.E, False),
+        ("gia_cu", "Tổng cũ", 100, tk.E, False),
+        ("gia_moi", "Giá mới", 85, tk.E, False),
+        ("tong_moi", "Tổng mới", 100, tk.E, False),
+        ("dieu_kien", "Điều kiện", 120, tk.W, False),
+        ("nhom_nganh", "Nhóm ngành", 110, tk.W, False),
+        ("quy_doi", "SL quy đổi", 85, tk.E, False),
+    ], empty_text="Nhập số Sale Order rồi nhấn Enter để tải đơn",
+        legend=((ui.ROW_DIFF, "Giá mới khác giá cũ"), (ui.ROW_DUP, "Trùng mã SP"),
+                (ui.ROW_DISCOUNT, "Đã giảm thêm")))
+    card_table_b.pack(fill=tk.BOTH, expand=True, padx=ui.px(16), pady=(ui.px(12), 0))
+    tree_b = card_table_b.tree
+    tree_b["displaycolumns"] = ("stt", "masp", "tensp", "soluong", "don_vi", "quy_doi", "thue", "dongia", "gia_cu", "gia_moi", "tong_moi", "dieu_kien", "nhom_nganh", tree_b.FILLER)
 
-    lbl_loai_kh_b = tk.Label(summary_frame_b, text="Loại khách hàng:", font=("Segoe UI", 9), bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_loai_kh_b.pack(fill=tk.X)
-    lbl_tong_sl_b = tk.Label(summary_frame_b, text="Tổng số lượng sản phẩm:", font=("Segoe UI", 9), bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W) 
-    lbl_tong_sl_b.pack(fill=tk.X)
-    lbl_dieu_kien_b = tk.Label(summary_frame_b, text="Điều kiện:", font=("Segoe UI", 9), bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_dieu_kien_b.pack(fill=tk.X)
-    lbl_sp_dat_muc_b = tk.Label(summary_frame_b, text="SP đạt mức số lượng:", font=("Segoe UI", 9), bg=BG_COLOR, fg=TEXT_COLOR, anchor=tk.W)
-    lbl_sp_dat_muc_b.pack(fill=tk.X)
-
-    lbl_warning_b = tk.Label(frame_b, text="", font=("Segoe UI", 9), bg=BG_COLOR, fg="#c62828", anchor=tk.W)
-
-    # ---- UI: Card bảng dữ liệu ----
-    card_table_b = tk.Frame(frame_b, bg=CARD_BG, bd=0, highlightthickness=1, highlightbackground="#dce6f0")
-    card_table_b.pack(fill=tk.BOTH, expand=True, padx=16, pady=(8, 8))
-
-    tbl_frame_b = tk.Frame(card_table_b, bg=CARD_BG)
-    tbl_frame_b.pack(fill=tk.BOTH, expand=True, padx=0, pady=0)
-
-    columns_b = ("stt", "masp", "tensp", "soluong", "don_vi", "thue", "dongia", "gia_cu", "gia_moi", "tong_moi", "dieu_kien", "nhom_nganh")
-    tree_b = ttk.Treeview(tbl_frame_b, columns=columns_b, show="headings", height=14, style="Custom.Treeview", selectmode="extended")
-
-    tree_b.heading("stt", text="STT")
-    tree_b.heading("masp", text="Mã SP")
-    tree_b.heading("tensp", text="Tên SP")
-    tree_b.heading("soluong", text="Số lượng")
-    tree_b.heading("don_vi", text="Đơn vị")
-    tree_b.heading("thue", text="Thuế")
-    tree_b.heading("dongia", text="Giá cũ")
-    tree_b.heading("gia_cu", text="Tổng cũ")
-    tree_b.heading("gia_moi", text="Giá mới")
-    tree_b.heading("tong_moi", text="Tổng mới")
-    tree_b.heading("dieu_kien", text="Điều kiện")
-    tree_b.heading("nhom_nganh", text="Nhóm ngành")
-
-    tree_b.column("stt", width=50, anchor=tk.CENTER, minwidth=40)
-    tree_b.column("masp", width=120, anchor=tk.CENTER, minwidth=80)
-    tree_b.column("tensp", width=200, anchor=tk.W, minwidth=130)
-    tree_b.column("soluong", width=65, anchor=tk.CENTER, minwidth=50)
-    tree_b.column("don_vi", width=70, anchor=tk.CENTER, minwidth=50)
-    tree_b.column("thue", width=80, anchor=tk.W, minwidth=60)
-    tree_b.column("dongia", width=85, anchor=tk.E, minwidth=65)
-    tree_b.column("gia_cu", width=85, anchor=tk.E, minwidth=65)
-    tree_b.column("gia_moi", width=85, anchor=tk.E, minwidth=65)
-    tree_b.column("tong_moi", width=95, anchor=tk.E, minwidth=70)
-    tree_b.column("dieu_kien", width=120, anchor=tk.W, minwidth=80)
-    tree_b.column("nhom_nganh", width=120, anchor=tk.W, minwidth=80)
-
-    tree_b.tag_configure("odd", background=ROW_ODD)
-    tree_b.tag_configure("even", background=ROW_EVEN)
-    tree_b.tag_configure("diff_odd", background="#fff3cd")
-    tree_b.tag_configure("diff_even", background="#ffeeba")
-    tree_b.tag_configure("summary", background="#d5e8d4", font=("Segoe UI", 10, "bold"))
-    tree_b.tag_configure("dup", background="#f5b7b1", foreground="#922b21")
-    tree_b.tag_configure("discounted", background="#c8e6c9", foreground="#1b5e20")
-
-    tbl_frame_b.columnconfigure(0, weight=1)
-    tbl_frame_b.rowconfigure(0, weight=1)
-    scrollbar_b = ttk.Scrollbar(tbl_frame_b, orient=tk.VERTICAL, command=tree_b.yview, style="Custom.Vertical.TScrollbar")
-    tree_b.configure(yscrollcommand=scrollbar_b.set)
-    tree_b.grid(row=0, column=0, sticky="nsew")
-    scrollbar_b.grid(row=0, column=1, sticky="ns")
-
-
-
-    # ---- Status bar ----
-    status_bar_b = tk.Frame(frame_b, bg=STATUS_BG, height=32)
-    status_bar_b.pack(fill=tk.X, padx=16, pady=(0, 12))
-    status_bar_b.pack_propagate(False)
-
-    lbl_status_b = tk.Label(status_bar_b, text="", font=("Segoe UI", 9), bg=STATUS_BG, fg="#5d6d7e", anchor=tk.W)
-    lbl_status_b.pack(fill=tk.X, padx=8, pady=5)
+    tree_b.tag_configure("diff_odd", background=ui.ROW_DIFF)
+    tree_b.tag_configure("diff_even", background=ui.ROW_DIFF)
+    tree_b.tag_configure("summary", background=ui.ROW_SUMMARY, font=ui.FONT_BOLD)
+    tree_b.tag_configure("dup", background=ui.ROW_DUP, foreground="#8a1c15")
+    tree_b.tag_configure("discounted", background=ui.ROW_DISCOUNT, foreground="#0b5a31")
 
     # ---- Bindings ----
     paste_and_select_b = bind_tree_shortcuts(root, tree_b, masp_col_index=1, lbl_status=lbl_status_b)
